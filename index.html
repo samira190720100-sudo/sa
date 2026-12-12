@@ -219,18 +219,37 @@ function say(who, what, isThought, delay) {
 }
 
 function hideTitlecard(callback) {
-  titlecard.classList.add('fade');
-  let hasFired = false;
-  const onEnd = () => {
-    if (hasFired) return;
-    hasFired = true;
-    titlecard.removeEventListener('transitionend', onEnd);
-    if (callback) callback();
-  };
-  titlecard.addEventListener('transitionend', onEnd);
-  setTimeout(onEnd, 1600);
+  titlecard.classList.add('fade');
+  let hasFired = false;
+ 
+  // Принудительный запуск через 1 секунду (на случай, если анимация не сработает)
+  const timeoutId = setTimeout(() => {
+    if (hasFired) return;
+    hasFired = true;
+    if (callback) callback();
+  }, 1000);
+
+  // Если анимация сработала раньше — запускаем сразу
+  const onEnd = () => {
+    if (hasFired) return;
+    hasFired = true;
+    clearTimeout(timeoutId);
+    titlecard.removeEventListener('transitionend', onEnd);
+    if (callback) callback();
+  };
+ 
+  titlecard.addEventListener('transitionend', onEnd);
 }
 
+// Добавляем возможность пропустить титры кликом мыши
+titlecard.addEventListener('click', () => {
+  titlecard.classList.add('fade');
+  setTimeout(() => {
+    titlecard.style.display = 'none';
+  }, 500);
+});
+
+  
 async function playPrologue() {
   $('title-text').textContent = "ПЕПЕЛ И КАМЕНЬ";
   $('subtitle').textContent = "Пролог";
