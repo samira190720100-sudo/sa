@@ -54,9 +54,14 @@ html, body {
 #lightning.flash { animation: flash .5s ease-out; }
 @keyframes flash { 0%{opacity:0} 8%{opacity:.8} 25%{opacity:.1} 45%{opacity:.55} 70%{opacity:.05} 100%{opacity:0} }
 
-/* ——— СПРАЙТЫ ——— */
-.sprite { position: absolute; bottom: 0; z-index: 10; transition: all 1.3s cubic-bezier(.4,0,.2,1); opacity: 0; filter: drop-shadow(0 0 40px rgba(0,0,0,.9)); }
-.sprite img { height: 100%; width: auto; display: block; object-fit: contain; }
+/* ——— СПРАЙТЫ (ИСПРАВЛЕНО) ——— */
+.sprite {
+  position: absolute; bottom: 0; z-index: 10;
+  transition: all 1.3s cubic-bezier(.4,0,.2,1); opacity: 0;
+  filter: drop-shadow(0 0 40px rgba(0,0,0,.9));
+  object-fit: contain;
+  pointer-events: none; /* Чтобы картинки не перекрывали клики */
+}
 .sprite.show { opacity: 1; }
 
 #king { right: 4%; height: 86vh; transform: translateX(80px); z-index: 12; }
@@ -79,6 +84,7 @@ html, body {
   width: min(920px, 92vw); min-height: 145px; background: linear-gradient(to bottom, rgba(12,8,5,.95), rgba(25,18,10,.98));
   border: 1px solid rgba(180,140,80,.4); border-radius: 4px; padding: 22px 32px;
   z-index: 40; opacity: 0; transition: opacity .6s; box-shadow: 0 0 50px rgba(0,0,0,.85), inset 0 0 40px rgba(0,0,0,.6);
+  cursor: pointer;
 }
 #dialogue.show { opacity: 1; }
 #speaker { color: #c9a05a; font-size: 13px; letter-spacing: 3px; text-transform: uppercase; margin-bottom: 10px; font-weight: bold; text-shadow: 0 0 12px rgba(200,150,80,.4); }
@@ -141,14 +147,14 @@ html, body {
   <div class="rain" id="rain"></div>
   <div id="vignette"></div>
 
-  <!-- СПРАЙТЫ С ВАШИМИ ССЫЛКАМИ -->
-  <img class="sprite" id="priest" src="https://images.unsplash.com/photo-1519074069444-1ba4fff66d16?q=80&w=1000&auto=format&fit=crop" alt="Жрец">
+  <!-- СПРАЙТЫ (Исправлены амперсанды для надежности) -->
+  <img class="sprite" id="priest" src="https://images.unsplash.com/photo-1519074069444-1ba4fff66d16?q=80&amp;w=1000&amp;auto=format&amp;fit=crop" alt="Жрец">
  
-  <img class="sprite" id="king" src="https://avatars.mds.yandex.net/i?id=715f11c601fa1c2708540692fcd529da_l-3979039-images-thumbs&n=13" alt="Король Юнги">
+  <img class="sprite" id="king" src="https://avatars.mds.yandex.net/i?id=715f11c601fa1c2708540692fcd529da_l-3979039-images-thumbs&amp;n=13" alt="Король Юнги">
  
-  <img class="sprite" id="heroine" src="https://avatars.mds.yandex.net/i?id=3fb2351a3881d10dc893995b6c91ec3c_l-5342977-images-thumbs&n=33&w=823&h=1080" alt="Мира">
+  <img class="sprite" id="heroine" src="https://avatars.mds.yandex.net/i?id=3fb2351a3881d10dc893995b6c91ec3c_l-5342977-images-thumbs&amp;n=33&amp;w=823&amp;h=1080" alt="Мира">
  
-  <img class="sprite" id="sohee" src="https://avatars.mds.yandex.net/i?id=32c6cf30bfa5d2d76941defeab960277_l-8527116-images-thumbs&n=13" alt="Леди Со-Хи">
+  <img class="sprite" id="sohee" src="https://avatars.mds.yandex.net/i?id=32c6cf30bfa5d2d76941defeab960277_l-8527116-images-thumbs&amp;n=13" alt="Леди Со-Хи">
 
   <div id="stats">
     <div class="stat"><div class="label"><span>Гнев</span><span id="gnev-val">0</span></div><div class="bar"><div class="fill" id="gnev-fill"></div></div></div>
@@ -181,6 +187,8 @@ let currentBranch = '';
 let hasProof = false;
 let statsState = { gnev:0, proklyatie:0, doverie:0 };
 let typeTimer = null;
+let typing = false;
+let skipTyping = false;
 
 /* ===== ДОЖДЬ ===== */
 (function makeRain(){
@@ -196,14 +204,6 @@ let typeTimer = null;
 })();
 
 /* ===== УТИЛИТЫ ===== */
-function typeWriter(el, str, speed, cb) {
-  clearInterval(typeTimer); el.innerHTML = ''; let i = 0;
-  typeTimer = setInterval(() => {
-    if (i < str.length) { el.innerHTML = str.substring(0, i+1) + '<span class="cursor"></span>'; i++; }
-    else { clearInterval(typeTimer); el.innerHTML = str + '<span class="cursor"></span>'; if (cb) cb(); }
-  }, speed);
-}
-
 function setStats(target) {
   statsState = { ...statsState, ...target };
   $('gnev-fill').style.width = Math.min(100, Math.max(0, statsState.gnev)) + '%';
@@ -218,6 +218,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 function shake() { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 600); }
 function flash() { const l = $('lightning'); l.classList.remove('flash'); void l.offsetWidth; l.classList.add('flash'); }
 
+/* ===== ОЖИДАНИЕ КЛИКА И ПЕЧАТЬ ТЕКСТА ===== */
 function say(who, what, isThought, delay) {
   delay = delay || 0;
   return new Promise(resolve => {
@@ -226,35 +227,70 @@ function say(who, what, isThought, delay) {
       speaker.textContent = who;
       speaker.style.color = isThought ? '#9b93c4' : '#c9a05a';
       textEl.className = isThought ? 'thought' : '';
-      typeWriter(textEl, what, 20, resolve);
+     
+      clearInterval(typeTimer);
+      textEl.innerHTML = '';
+      let i = 0;
+      typing = true;
+      skipTyping = false;
+
+      typeTimer = setInterval(() => {
+        if (skipTyping) {
+          textEl.innerHTML = what + '<span class="cursor"></span>';
+          clearInterval(typeTimer);
+          typing = false;
+          return;
+        }
+        if (i < what.length) {
+          textEl.innerHTML = what.substring(0, i+1) + '<span class="cursor"></span>';
+          i++;
+        } else {
+          clearInterval(typeTimer);
+          textEl.innerHTML = what + '<span class="cursor"></span>';
+          typing = false;
+        }
+      }, 20);
+
+      dialogue.onclick = () => {
+        if (typing) {
+          skipTyping = true;
+        } else {
+          dialogue.onclick = null;
+          resolve();
+        }
+      };
     }, delay);
   });
 }
 
 /* ===== ПРОЛОГ ===== */
 async function playPrologue() {
+  document.querySelector('#titlecard h1').textContent = "ПЕПЕЛ И КАМЕНЬ";
   $('subtitle').textContent = "Пролог";
   king.className = 'sprite'; heroine.className = 'sprite'; priest.className = 'sprite'; sohee.className = 'sprite';
   dialogue.classList.remove('show'); stats.classList.remove('show'); choices.classList.remove('show'); endcard.classList.remove('show');
-  titlecard.classList.remove('fade'); titlecard.style.opacity = '1'; stage.style.filter = '';
+ 
+  titlecard.style.opacity = '';
+  titlecard.classList.remove('fade');
+ 
+  stage.style.filter = '';
   setStats({gnev:0, proklyatie:0, doverie:0});
   hasProof = false;
 
-  await wait(2200); titlecard.classList.add('fade'); await wait(1500);
+  await wait(2200); titlecard.classList.add('fade'); await wait(1700);
   setTimeout(flash, 400); await wait(1000);
 
   await say('ГОЛОС В ГОЛОВЕ', 'Мои запястья стерты в кровь. Позади меня — тело отца. Я знаю, за что его казнили. Но я не могу плакать. Внутри меня — ледяная пустота. Я смотрю на Короля. Он выглядит так, будто сам вот-вот рассыплется на куски.', true);
-  await wait(500);
-
+ 
   king.classList.add('show'); await wait(1000);
   setStats({gnev:80, proklyatie:15}); stats.classList.add('show');
 
-  await say('КОРОЛЬ ЮНГИ', 'Твой отец... был моей правой рукой. Тем, кому я верил больше, чем самому себе.', false); await wait(400);
+  await say('КОРОЛЬ ЮНГИ', 'Твой отец... был моей правой рукой. Тем, кому я верил больше, чем самому себе.', false);
   king.classList.add('close'); shake(); flash(); setStats({gnev:90, proklyatie:30}); await wait(800);
-  await say('КОРОЛЬ ЮНГИ', 'В ночь переворота он ворвался в мои покои. Он убил мою младшую сестру. Оставил ее тело на моей кровати. И отрезал ей голову в подарок на мое восемнадцатилетие!', false); await wait(500);
+  await say('КОРОЛЬ ЮНГИ', 'В ночь переворота он ворвался в мои покои. Он убил мою младшую сестру. Оставил ее тело на моей кровати. И отрезал ей голову в подарок на мое восемнадцатилетие!', false);
   shake();
-  await say('СИСТЕМА', 'Клинок выходит из ножен. Меч упирается вам в шею.', true); await wait(500);
-  await say('КОРОЛЬ ЮНГИ', 'Я искал тебя три года. Дай мне хоть одну причину, почему я не должен отправить тебя в ад прямо сейчас.', false); await wait(500);
+  await say('СИСТЕМА', 'Клинок выходит из ножен. Меч упирается вам в шею.', true);
+  await say('КОРОЛЬ ЮНГИ', 'Я искал тебя три года. Дай мне хоть одну причину, почему я не должен отправить тебя в ад прямо сейчас.', false);
 
   heroine.classList.add('show'); await wait(500);
   showPrologueChoices();
@@ -327,18 +363,18 @@ function showInterlude(desc) {
 /* ===== ГЛАВА 1 ===== */
 async function startChapter1() {
   endcard.classList.remove('show'); await wait(1000);
-  titlecard.classList.remove('fade'); titlecard.style.opacity = '1';
+  titlecard.style.opacity = ''; titlecard.classList.remove('fade');
   $('subtitle').textContent = "Глава 1: Приручение"; document.querySelector('#titlecard h1').textContent = "ЯД И ПРАВДА";
-  await wait(2000); titlecard.classList.add('fade'); await wait(1000);
+  await wait(2000); titlecard.classList.add('fade'); await wait(1700);
 
   stage.style.filter = ''; king.className = 'sprite'; priest.className = 'sprite'; heroine.className = 'sprite'; sohee.className = 'sprite';
   await say('ГОЛОС В ГОЛОВЕ', 'Прошло три дня. Король вызвал меня. Но здесь также Верховный Жрец.', true);
-  await wait(500); king.classList.add('show');
+  king.classList.add('show');
   setStats({gnev:40, proklyatie:60, doverie: (currentBranch==='chambers'?40:20)}); stats.classList.add('show'); await wait(1000);
 
   priest.classList.add('show');
-  await say('ВЕРХОВНЫЙ ЖРЕЦ', 'Ваше Величество, я принес целебный эликсир.', false); await wait(500);
-  await say('ГОЛОС В ГОЛОВЕ', 'Это яд. Король берет кубок...', true); await wait(600);
+  await say('ВЕРХОВНЫЙ ЖРЕЦ', 'Ваше Величество, я принес целебный эликсир.', false);
+  await say('ГОЛОС В ГОЛОВЕ', 'Это яд. Король берет кубок...', true);
 
   showChapter1Choices();
 }
@@ -397,20 +433,19 @@ function showCh1End(result) {
 /* ===== ГЛАВА 2 ===== */
 async function startChapter2() {
   endcard.classList.remove('show'); await wait(1000);
-  titlecard.classList.remove('fade'); titlecard.style.opacity = '1';
+  titlecard.style.opacity = ''; titlecard.classList.remove('fade');
   $('subtitle').textContent = "Глава 2: Ложный союз"; document.querySelector('#titlecard h1').textContent = "ТРЕЩИНЫ В КАМНЕ";
-  await wait(2000); titlecard.classList.add('fade'); await wait(1000);
+  await wait(2000); titlecard.classList.add('fade'); await wait(1700);
 
   stage.style.filter = ''; king.className = 'sprite'; priest.className = 'sprite'; heroine.className = 'sprite'; sohee.className = 'sprite';
   king.classList.add('show'); setStats({gnev:20, proklyatie:75, doverie: statsState.doverie + 10}); stats.classList.add('show');
 
-  await say('ГОЛОС В ГОЛОВЕ', 'Ночь. Дворец погрузился во тьму. Я пробралась в кабинет Юнги. Он здесь, его рука почти полностью покрыта камнем. Но вдруг дверь открывается. Входит женщина в роскошном платье.', true); await wait(600);
+  await say('ГОЛОС В ГОЛОВЕ', 'Ночь. Дворец погрузился во тьму. Я пробралась в кабинет Юнги. Он здесь, его рука почти полностью покрыта камнем. Но вдруг дверь открывается. Входит женщина в роскошном платье.', true);
  
-  // Появление Леди Со-Хи
   sohee.classList.add('show');
-  await say('ЛЕДИ СО-ХИ', 'Юнги, милый. Ты выглядишь ужасно. Я пришла помочь тебе.', false); await wait(600);
-  await say('КОРОЛЬ ЮНГИ', 'Со-Хи? Я думал, ты покинула дворец после того, как предала меня.', false); await wait(600);
-  await say('ЛЕДИ СО-ХИ', 'Прошлое забыто. Я знаю, что Жрец готовит переворот. Я могу помочь. Но сначала... кто эта девушка?', false); await wait(600);
+  await say('ЛЕДИ СО-ХИ', 'Юнги, милый. Ты выглядишь ужасно. Я пришла помочь тебе.', false);
+  await say('КОРОЛЬ ЮНГИ', 'Со-Хи? Я думал, ты покинула дворец после того, как предала меня.', false);
+  await say('ЛЕДИ СО-ХИ', 'Прошлое забыто. Я знаю, что Жрец готовит переворот. Я могу помочь. Но сначала... кто эта девушка?', false);
 
   showChapter2Choices();
 }
@@ -432,7 +467,7 @@ function showChapter2Choices() {
 
 async function branchCh2_TrustLady() {
   await say('ВЫ', '«Я служанка. Я помогу вам, миледи».', false);
-  setStats({gnev:20, proklyatie:70, doverie:40}); await wait(500);
+  setStats({gnev:20, proklyatie:70, doverie:40});
   await say('ЛЕДИ СО-ХИ', 'Отлично. Юнги, я предлагаю встретиться с лидерами знати завтра. Мы должны объединиться против Жреца.', false);
   await say('КОРОЛЬ ЮНГИ', 'Хорошо. Я доверюсь тебе, Со-Хи.', false);
   await say('ГОЛОС В ГОЛОВЕ', 'Что-то в её улыбке мне не нравится... Но я пока ничего не могу доказать.', true);
@@ -441,7 +476,7 @@ async function branchCh2_TrustLady() {
 
 async function branchCh2_LieToLady() {
   await say('ВЫ', '«Я просто служанка. Ничего больше».', false);
-  setStats({gnev:40, proklyatie:80, doverie:-10}); await wait(500);
+  setStats({gnev:40, proklyatie:80, doverie:-10});
   await say('ЛЕДИ СО-ХИ', 'Правда? Странно, я видела тебя в покоях короля ночью.', false);
   await say('КОРОЛЬ ЮНГИ', 'Она лжет мне? Стража!', false);
   showCh2End('ЛОЖЬ РАСКРЫТА. Король разгневан. Доверие падает.');
@@ -457,7 +492,7 @@ async function branchCh2_Evidence() {
     setStats({gnev:20, proklyatie:60, doverie:70}); shake();
     await say('КОРОЛЬ ЮНГИ', 'Значит, ты говорила правду. А ты, Со-Хи, знала об этом?', false);
     await say('ЛЕДИ СО-ХИ', 'Я... Я не знала! (Она бледнеет и выбегает).', false);
-    sohee.classList.remove('show'); // Со-Хи убегает
+    sohee.classList.remove('show');
     showCh2End('УЛИКИ НАЙДЕНЫ. Леди Со-Хи разоблачена (или сбежала).');
   }
 }
@@ -473,16 +508,16 @@ function showCh2End(result) {
 /* ===== ГЛАВА 3 ===== */
 async function startChapter3() {
   endcard.classList.remove('show'); await wait(1000);
-  titlecard.classList.remove('fade'); titlecard.style.opacity = '1';
+  titlecard.style.opacity = ''; titlecard.classList.remove('fade');
   $('subtitle').textContent = "Глава 3: Психологическая ломка"; document.querySelector('#titlecard h1').textContent = "БЕЗДНА";
-  await wait(2000); titlecard.classList.add('fade'); await wait(1000);
+  await wait(2000); titlecard.classList.add('fade'); await wait(1700);
 
   stage.style.filter = ''; king.className = 'sprite'; priest.className = 'sprite'; heroine.className = 'sprite'; sohee.className = 'sprite';
   king.classList.add('close'); setStats({gnev:80, proklyatie:85, doverie: statsState.doverie}); stats.classList.add('show');
 
-  await say('СИСТЕМА', 'Король заперся в своих покоях. Он разбил все зеркала. Проклятие почти поглотило его.', true); await wait(600);
-  await say('КОРОЛЬ ЮНГИ', 'Уходи... Я не хочу, чтобы ты видела меня таким. Я монстр.', false); await wait(600);
-  await say('ГОЛОС В ГОЛОВЕ', 'Если я уйду, он окаменеет. Мне нужно достучаться до него.', true); await wait(600);
+  await say('СИСТЕМА', 'Король заперся в своих покоях. Он разбил все зеркала. Проклятие почти поглотило его.', true);
+  await say('КОРОЛЬ ЮНГИ', 'Уходи... Я не хочу, чтобы ты видела меня таким. Я монстр.', false);
+  await say('ГОЛОС В ГОЛОВЕ', 'Если я уйду, он окаменеет. Мне нужно достучаться до него.', true);
 
   showChapter3Choices();
 }
@@ -504,7 +539,7 @@ function showChapter3Choices() {
 
 async function branchCh3_Hug() {
   await say('ВЫ', 'Вы подходите и крепко обнимаете его. «Я не уйду».', false);
-  setStats({gnev:20, proklyatie:70, doverie: statsState.doverie + 20}); await wait(600);
+  setStats({gnev:20, proklyatie:70, doverie: statsState.doverie + 20});
   await say('КОРОЛЬ ЮНГИ', 'Ты... ты правда не боишься меня?', false);
   await say('СИСТЕМА', 'Каменные вены начинают медленно отступать.', true);
   showCh3End('ВЫ ОБНЯЛИ ЕГО. Он в шоке, но доверие выросло.');
@@ -512,14 +547,14 @@ async function branchCh3_Hug() {
 
 async function branchCh3_Force() {
   await say('ВЫ', 'Вы хватаете его за лицо и заставляете посмотреть в глаза. «Посмотри на меня! Ты не монстр, ты просто сломлен!»', false);
-  setStats({gnev:70, proklyatie:75, doverie: statsState.doverie + 5}); shake(); await wait(600);
+  setStats({gnev:70, proklyatie:75, doverie: statsState.doverie + 5}); shake();
   await say('СИСТЕМА', 'Он плачет, но кивает.', true);
   showCh3End('ВЫ ПРОЯВИЛИ ЖЕСТКОСТЬ. Он сломлен, но слышит вас.');
 }
 
 async function branchCh3_Sister() {
   await say('ВЫ', '«Ваша сестра не хотела бы, чтобы вы страдали. Она хотела бы, чтобы вы жили».', false);
-  setStats({gnev:10, proklyatie:60, doverie: statsState.doverie + 30}); await wait(600);
+  setStats({gnev:10, proklyatie:60, doverie: statsState.doverie + 30});
   await say('СИСТЕМА', 'Он замирает. Каменные вены полностью отступают с его лица.', true);
   showCh3End('ВЫ УПОМЯНУЛИ СЕСТРУ. Это стало ключом к его сердцу.');
 }
@@ -535,15 +570,15 @@ function showCh3End(result) {
 /* ===== ГЛАВА 4 ===== */
 async function startChapter4() {
   endcard.classList.remove('show'); await wait(1000);
-  titlecard.classList.remove('fade'); titlecard.style.opacity = '1';
+  titlecard.style.opacity = ''; titlecard.classList.remove('fade');
   $('subtitle').textContent = "Глава 4: Ночное покушение"; document.querySelector('#titlecard h1').textContent = "КРОВЬ НА КЛИНКЕ";
-  await wait(2000); titlecard.classList.add('fade'); await wait(1000);
+  await wait(2000); titlecard.classList.add('fade'); await wait(1700);
 
   stage.style.filter = ''; king.className = 'sprite'; priest.className = 'sprite'; heroine.className = 'sprite'; sohee.className = 'sprite';
   setStats({gnev:30, proklyatie:50, doverie: statsState.doverie}); stats.classList.add('show');
 
-  await say('ГОЛОС В ГОЛОВЕ', 'Ночь. Я уснула в своих покоях. Вдруг я слышу шаги. В комнату проникает тень с кинжалом. Это наемник!', true); await wait(600);
-  await say('НАЕМНИК', 'Прости, но тебя заказали.', false); await wait(600);
+  await say('ГОЛОС В ГОЛОВЕ', 'Ночь. Я уснула в своих покоях. Вдруг я слышу шаги. В комнату проникает тень с кинжалом. Это наемник!', true);
+  await say('НАЕМНИК', 'Прости, но тебя заказали.', false);
 
   showChapter4Choices();
 }
@@ -565,7 +600,7 @@ function showChapter4Choices() {
 
 async function branchCh4_Scream() {
   await say('ВЫ', 'Вы кричите изо всех сил. Дверь с грохотом распахивается, вбегает Юнги.', false);
-  shake(); setStats({gnev:50, proklyatie:50, doverie: statsState.doverie + 10}); await wait(600);
+  shake(); setStats({gnev:50, proklyatie:50, doverie: statsState.doverie + 10});
   await say('КОРОЛЬ ЮНГИ', 'Кто посмел?! (Он убивает наемника).', false);
   await say('СИСТЕМА', 'Наемник мертв. Но кто его послал?', true);
   showCh4End('КОРОЛЬ СПАС ВАС. Он зол, но теперь вы в безопасности.');
@@ -573,14 +608,14 @@ async function branchCh4_Scream() {
 
 async function branchCh4_Fight() {
   await say('ВЫ', 'Вы хватаете подсвечник и бьете наемника по голове.', false);
-  shake(); setStats({gnev:80, proklyatie:60, doverie: statsState.doverie}); await wait(600);
+  shake(); setStats({gnev:80, proklyatie:60, doverie: statsState.doverie});
   await say('СИСТЕМА', 'Вы ранены, но наемник без сознания. Вы можете его допросить.', true);
   showCh4End('ВЫ СРАЖАЛИСЬ. Вы ранены, но у вас есть пленник.');
 }
 
 async function branchCh4_Talk() {
   await say('ВЫ', '«Кто тебя послал? Я заплачу больше».', false);
-  setStats({gnev:30, proklyatie:50, doverie: statsState.doverie}); await wait(600);
+  setStats({gnev:30, proklyatie:50, doverie: statsState.doverie});
   await say('НАЕМНИК', 'Это... Леди Со-Хи... Она хочет убрать всех, кто мешает ей занять трон.', false);
   showCh4End('ВЫ УЗНАЛИ ИМЯ ЗАКАЗЧИКА. Это Леди Со-Хи.');
 }
@@ -596,18 +631,18 @@ function showCh4End(result) {
 /* ===== ГЛАВА 5 ===== */
 async function startChapter5() {
   endcard.classList.remove('show'); await wait(1000);
-  titlecard.classList.remove('fade'); titlecard.style.opacity = '1';
+  titlecard.style.opacity = ''; titlecard.classList.remove('fade');
   $('subtitle').textContent = "Финал: Переворот"; document.querySelector('#titlecard h1').textContent = "ПОСЛЕДНИЙ ВДОХ";
-  await wait(2000); titlecard.classList.add('fade'); await wait(1000);
+  await wait(2000); titlecard.classList.add('fade'); await wait(1700);
 
   stage.style.filter = ''; king.className = 'sprite'; priest.className = 'sprite'; heroine.className = 'sprite'; sohee.className = 'sprite';
   king.classList.add('show'); priest.classList.add('show'); sohee.classList.add('show');
   setStats({gnev:50, proklyatie:90, doverie: statsState.doverie}); stats.classList.add('show');
 
-  await say('СИСТЕМА', 'Дворец охвачен пламенем. Жрец и Леди Со-Хи подняли мятеж. Они пробираются в тронный зал.', true); await wait(600);
-  await say('ВЕРХОВНЫЙ ЖРЕЦ', 'Твое время вышло, Юнги.', false); await wait(500);
-  await say('ЛЕДИ СО-ХИ', 'Ты был слишком слаб. Теперь королевство мое.', false); await wait(500);
-  await say('КОРОЛЬ ЮНГИ', 'Я не боюсь смерти...', false); await wait(600);
+  await say('СИСТЕМА', 'Дворец охвачен пламенем. Жрец и Леди Со-Хи подняли мятеж. Они пробираются в тронный зал.', true);
+  await say('ВЕРХОВНЫЙ ЖРЕЦ', 'Твое время вышло, Юнги.', false);
+  await say('ЛЕДИ СО-ХИ', 'Ты был слишком слаб. Теперь королевство мое.', false);
+  await say('КОРОЛЬ ЮНГИ', 'Я не боюсь смерти...', false);
 
   showChapter5Choices();
 }
@@ -629,8 +664,8 @@ function showChapter5Choices() {
 
 async function branchCh5_Protect() {
   await say('ВЫ', 'Вы закрываете короля от клинка Жреца. Удар приходится вам в плечо.', false);
-  shake(); setStats({gnev:100, proklyatie:95, doverie: statsState.doverie + 20}); await wait(600);
-  await say('СИСТЕМА', 'Юнги в шоке ловит вас. Его рука касается вашей крови. Проклятие отступает.', true); await wait(600);
+  shake(); setStats({gnev:100, proklyatie:95, doverie: statsState.doverie + 20});
+  await say('СИСТЕМА', 'Юнги в шоке ловит вас. Его рука касается вашей крови. Проклятие отступает.', true);
  
   if (statsState.doverie >= 80) endingTrue();
   else if (statsState.doverie >= 50) endingGood();
@@ -639,8 +674,8 @@ async function branchCh5_Protect() {
 
 async function branchCh5_Kill() {
   await say('ВЫ', 'Вы хватаете меч и наносите удар Жрецу. Он падает замертво.', false);
-  shake(); setStats({gnev:80, proklyatie:95, doverie: statsState.doverie}); await wait(600);
-  await say('КОРОЛЬ ЮНГИ', 'Ты убила его...', false); await wait(600);
+  shake(); setStats({gnev:80, proklyatie:95, doverie: statsState.doverie});
+  await say('КОРОЛЬ ЮНГИ', 'Ты убила его...', false);
 
   if (statsState.doverie >= 60) endingGood();
   else endingNeutral();
